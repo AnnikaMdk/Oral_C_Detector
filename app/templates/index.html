@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oral Image Classifier</title>
+<style>
+  :root {
+    --bg: #ffffff; --card: #ffffff; --ink: #1b1f24; --muted: #5d6673;
+    --line: #dde1e6; --accent: #2f6fdb;
+    --ok: #1f8a4c; --ok-bg: #e7f5ec; --no: #b93a32; --no-bg: #fbeceb;
+  }
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 16px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+  #drop { display: block; border: 2px dashed var(--line); border-radius: 10px; padding: 40px 16px;
+          text-align: center; cursor: pointer; transition: border-color .15s, background .15s; }
+  #drop.over, #drop:hover { border-color: var(--accent); }
+  #drop strong { color: var(--accent); }
+  #drop small { display: block; color: var(--muted); margin-top: 6px; }
+  input[type=file] { display: none; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+  .btn { font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 8px; cursor: pointer;
+         border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #cam { display: none; margin-top: 16px; }
+  #cam video { width: 100%; max-height: 60vh; background: #000; border-radius: 8px; display: block; margin-bottom: 12px; }
+  #result { margin-top: 20px; display: none; }
+  .verdict { border-radius: 10px; padding: 14px 16px; font-size: 18px; font-weight: 600; }
+  .verdict.ok { background: var(--ok-bg); color: var(--ok); }
+  .verdict.no { background: var(--no-bg); color: var(--no); }
+  .verdict span { display: block; font-size: 13px; font-weight: 400; color: var(--muted); margin-top: 2px; }
+  .imgs { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  .imgs figure { margin: 0; }
+  .imgs img { width: 100%; aspect-ratio: 1; object-fit: contain; background: #f6f7f9;
+              border: 1px solid var(--line); border-radius: 8px; }
+  figcaption { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 16px 0 0; font-size: 14px; }
+  dt { color: var(--muted); }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .err { color: var(--no); margin-top: 16px; }
+  .spin { color: var(--muted); margin-top: 16px; display: none; }
+  footer { color: var(--muted); font-size: 13px; margin-top: 20px; }
+  @media (max-width: 520px) { .imgs { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Oral Image Classifier</h1>
+  <p class="sub">Upload a photo or take one with your camera.</p>
+
+  <div class="card">
+    <div class="actions">
+      <button type="button" class="btn primary" id="btn-upload">Upload from gallery</button>
+      <button type="button" class="btn" id="btn-camera">Take photo</button>
+    </div>
+    <label id="drop" for="file">
+      or drag an image here
+      <small>JPG, PNG, WEBP, BMP · up to 20 MB · you can also paste with Ctrl+V</small>
+    </label>
+    <input id="file" type="file" accept="image/*">
+    <input id="capture" type="file" accept="image/*" capture="environment">
+
+    <div id="cam">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="actions">
+        <button type="button" class="btn primary" id="btn-snap">Capture</button>
+        <button type="button" class="btn" id="btn-flip">Switch camera</button>
+        <button type="button" class="btn" id="btn-close">Cancel</button>
+      </div>
+    </div>
+    <div class="spin" id="spin">Classifying…</div>
+    <div class="err" id="err"></div>
+
+    <div id="result">
+      <div class="verdict" id="verdict"></div>
+      <div class="imgs">
+        <figure><img id="orig" alt="Uploaded image"><figcaption>Your image</figcaption></figure>
+        <figure><img id="seen" alt="Model input"><figcaption>What the model sees (224×224 centre crop)</figcaption></figure>
+      </div>
+      <dl>
+        <dt>SVM score</dt><dd id="score"></dd>
+        <dt>Threshold</dt><dd id="thr"></dd>
+        <dt>Margin</dt><dd id="margin"></dd>
+      </dl>
+    </div>
+  </div>
+
+  <footer>
+    DINOv2-small features → One-Class SVM trained on oral photos only. The threshold is set so about
+    {{ (target_far * 100)|round(1) }}% of non-oral images are wrongly accepted. Screening aid for image quality, not a diagnosis.
+  </footer>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const drop = $("drop"), file = $("file");
+
+async function classify(f) {
+  if (!f || !f.type.startsWith("image/")) { $("err").textContent = "Please choose an image file."; return; }
+  $("err").textContent = ""; $("result").style.display = "none"; $("spin").style.display = "block";
+  $("orig").src = URL.createObjectURL(f);
+  const body = new FormData(); body.append("image", f);
+  try {
+    const res = await fetch("/predict", { method: "POST", body });
+    const r = await res.json();
+    if (!res.ok) throw new Error(r.error || res.statusText);
+    const v = $("verdict");
+    v.className = "verdict " + (r.is_oral ? "ok" : "no");
+    v.innerHTML = (r.is_oral ? "✓ Oral image" : "✗ Not an oral image") +
+                  `<span>${r.confidence === "clear" ? "Clear decision" : "Borderline — close to the threshold, treat with caution"}</span>`;
+    $("seen").src = r.model_input;
+    $("score").textContent = r.score.toFixed(4);
+    $("thr").textContent = r.threshold.toFixed(4);
+    $("margin").textContent = (r.margin >= 0 ? "+" : "") + r.margin.toFixed(4) + (r.is_oral ? "  (above → accept)" : "  (below → reject)");
+    $("result").style.display = "block";
+  } catch (e) {
+    $("err").textContent = "Error: " + e.message;
+  } finally {
+    $("spin").style.display = "none";
+  }
+}
+
+file.addEventListener("change", () => { classify(file.files[0]); file.value = ""; });
+$("capture").addEventListener("change", () => { classify($("capture").files[0]); $("capture").value = ""; });
+$("btn-upload").addEventListener("click", () => file.click());
+
+// Camera: in-page webcam where the browser allows it (localhost or https).
+// Otherwise - e.g. a phone opening http://<laptop-ip>:5000 - hand over to the
+// phone's own camera app through the capture input.
+let stream = null, facing = "environment";
+const video = $("video");
+
+async function openCamera() {
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) { $("capture").click(); return; }
+  try {
+    closeCamera();
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing }, audio: false });
+    video.srcObject = stream;
+    $("cam").style.display = "block"; drop.style.display = "none";
+    $("err").textContent = "";
+  } catch (e) {
+    $("err").textContent = "Couldn't open the camera (" + e.message + "). Check the browser's camera permission, or use Upload from gallery.";
+  }
+}
+
+function closeCamera() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; video.srcObject = null;
+  $("cam").style.display = "none"; drop.style.display = "block";
+}
+
+$("btn-camera").addEventListener("click", openCamera);
+$("btn-close").addEventListener("click", closeCamera);
+$("btn-flip").addEventListener("click", () => { facing = facing === "environment" ? "user" : "environment"; openCamera(); });
+$("btn-snap").addEventListener("click", () => {
+  if (!video.videoWidth) return;
+  const c = document.createElement("canvas");
+  c.width = video.videoWidth; c.height = video.videoHeight;
+  c.getContext("2d").drawImage(video, 0, 0);
+  closeCamera();
+  c.toBlob(b => classify(new File([b], "camera.jpg", { type: "image/jpeg" })), "image/jpeg", 0.95);
+});
+["dragenter", "dragover"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", ev => classify(ev.dataTransfer.files[0]));
+document.addEventListener("paste", ev => {
+  const item = [...ev.clipboardData.items].find(i => i.type.startsWith("image/"));
+  if (item) classify(item.getAsFile());
+});
+</script>
+</body>
+</html>

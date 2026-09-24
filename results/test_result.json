@@ -1,0 +1,45 @@
+{
+ "backbone": "dinov2_small",
+ "detector": "ocsvm_mi",
+ "augmented": false,
+ "config": "256 features, nu=0.4, gamma=0.01",
+ "threshold": -6.133146031367521,
+ "cv": {
+  "recall_at_far": 0.9799092607259678,
+  "train_recall_at_far": 0.9997204100652376,
+  "web_recall_at_far": 0.935711341911428,
+  "far_realized": 0.0208960569896012,
+  "auc": 0.9960252858708488,
+  "ap": 0.996807354768484,
+  "sd_recall_at_far": 0.0083476277814255,
+  "n_features": 256.0,
+  "nu": 0.4,
+  "gamma": "0.01",
+  "k": NaN,
+  "backbone": "dinov2_small",
+  "detector": "ocsvm_mi",
+  "augmented": false
+ },
+ "test": {
+  "accuracy": 0.9787919463087248,
+  "precision": 0.9455252918287937,
+  "recall": 0.9768844221105528,
+  "specificity": 0.9794871794871794,
+  "far": 0.020512820512820513
+ },
+ "test_recall_by_source": {
+  "smartom": 0.9958246346555324,
+  "zaidpy": 0.9593023255813954
+ },
+ "test_rejection_by_tier": {
+  "cheek_left": 1.0,
+  "cheek_right": 0.993421052631579,
+  "chin": 1.0,
+  "forehead": 0.9963503649635036,
+  "mouth_closed": 1.0,
+  "mouth_unclear": 0.9925925925925926,
+  "nose_bridge": 1.0,
+  "skin_body": 0.9959731543624161,
+  "skin_face": 0.8819277108433735
+ }
+}

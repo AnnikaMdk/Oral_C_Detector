@@ -1,0 +1,4 @@
+split,recall,specificity,far,note
+train,1.0,,,positives only
+validation (5-fold),0.9799092607259678,0.9791039430103988,0.0208960569896012,sd 0.008; AP 0.997
+test,0.9768844221105528,0.9794871794871794,0.020512820512820513,"positives: zaidpy 516, smartom 479"
