@@ -1,0 +1,15 @@
+# Web app
+flask>=3.0
+torch>=2.2
+transformers>=4.40
+# The saved model was pickled with this version; other versions may refuse to load it.
+scikit-learn==1.7.1
+joblib>=1.3
+numpy>=1.26
+pillow>=10.0
+
+# Training pipeline only
+torchvision>=0.17
+pandas>=2.0
+mediapipe>=0.10.14
+matplotlib>=3.8

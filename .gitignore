@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Datasets and pipeline outputs - never commit images (patient and face data)
+data/
+v2_work/
+*.npy
+*.zip
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.bmp
+*.jfif
+*.task
+
+# The trained model is small enough to commit
+!model/oral_gatekeeper_v2.joblib
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
