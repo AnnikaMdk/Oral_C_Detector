@@ -25,3 +25,13 @@ v2_work/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Android build outputs (the APK is ~150 MB: publish it as a GitHub Release, not in the repo)
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/local.properties
+mobile/android/app/hs_err_pid*.log
+mobile/dist/
+*.apk
+mobile/tools/reference_scores.npy

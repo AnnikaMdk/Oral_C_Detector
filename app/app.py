@@ -23,12 +23,13 @@ app.config["TEMPLATES_AUTO_RELOAD"] = True
 
 print("loading model (DINOv2-small + One-Class SVM)...", flush=True)
 gatekeeper = OralGatekeeper()
-print(f"ready. threshold {gatekeeper.threshold:+.4f}", flush=True)
+print(f"ready. accept > {gatekeeper.accept_t:+.4f}, reject <= {gatekeeper.reject_t:+.4f}", flush=True)
 
 
 @app.get("/")
 def index():
-    return render_template("index.html", target_far=gatekeeper.target_far)
+    c = gatekeeper.cfg
+    return render_template("index.html", accept_far=c["accept_far_cv"], test=c.get("test_clean", {}))
 
 
 @app.post("/predict")

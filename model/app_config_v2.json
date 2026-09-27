@@ -1,0 +1,25 @@
+{
+ "accept_threshold": -5.635183204957837,
+ "reject_threshold": -6.133146031367521,
+ "accept_far_cv": 0.01,
+ "reject_far_cv": 0.02,
+ "quality": {
+  "min_brightness": 0.48494117736816406,
+  "max_noise": 0.03471405820580515,
+  "min_sharpness": 1.5157904720306397
+ },
+ "quality_percentile": 1.0,
+ "calibrated_on": "thresholds: CV non-oral scores; quality: clean training oral photos",
+ "test_clean": {
+  "oral accept": 0.9366834170854271,
+  "oral retake_quality": 0.02512562814070352,
+  "oral retake_uncertain": 0.018090452261306532,
+  "oral reject": 0.020100502512562814,
+  "oral accepted (old rule)": 0.9768844221105528,
+  "non-oral accept": 0.00989010989010989,
+  "non-oral retake_quality": 0.16373626373626374,
+  "non-oral retake_uncertain": 0.00989010989010989,
+  "non-oral reject": 0.8164835164835165,
+  "non-oral accepted (old rule)": 0.020512820512820513
+ }
+}

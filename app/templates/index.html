@@ -35,6 +35,7 @@
   .verdict { border-radius: 10px; padding: 14px 16px; font-size: 18px; font-weight: 600; }
   .verdict.ok { background: var(--ok-bg); color: var(--ok); }
   .verdict.no { background: var(--no-bg); color: var(--no); }
+  .verdict.retake { background: #fff6e0; color: #8a5a00; }
   .verdict span { display: block; font-size: 13px; font-weight: 400; color: var(--muted); margin-top: 2px; }
   .imgs { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
   .imgs figure { margin: 0; }
@@ -86,15 +87,17 @@
       </div>
       <dl>
         <dt>SVM score</dt><dd id="score"></dd>
-        <dt>Threshold</dt><dd id="thr"></dd>
-        <dt>Margin</dt><dd id="margin"></dd>
+        <dt>Thresholds</dt><dd id="thr"></dd>
+        <dt>Photo quality</dt><dd id="qual"></dd>
       </dl>
     </div>
   </div>
 
   <footer>
-    DINOv2-small features → One-Class SVM trained on oral photos only. The threshold is set so about
-    {{ (target_far * 100)|round(1) }}% of non-oral images are wrongly accepted. Screening aid for image quality, not a diagnosis.
+    DINOv2-small features → One-Class SVM trained on oral photos only. Photos that are too dark, grainy or blurry,
+    or that the model is unsure about, are sent back for a retake. On the held-out test set about
+    {{ ((test.get("non-oral accept", accept_far)) * 100)|round(1) }}% of non-oral images are wrongly accepted.
+    Screening aid for image quality, not a diagnosis.
   </footer>
 </main>
 
@@ -112,13 +115,17 @@ async function classify(f) {
     const r = await res.json();
     if (!res.ok) throw new Error(r.error || res.statusText);
     const v = $("verdict");
-    v.className = "verdict " + (r.is_oral ? "ok" : "no");
-    v.innerHTML = (r.is_oral ? "✓ Oral image" : "✗ Not an oral image") +
-                  `<span>${r.confidence === "clear" ? "Clear decision" : "Borderline — close to the threshold, treat with caution"}</span>`;
+    const look = { oral: ["ok", "✓ Oral image"], not_oral: ["no", "✗ Not an oral image"],
+                   retake: ["retake", "↻ Please retake the photo"] }[r.decision];
+    v.className = "verdict " + look[0];
+    v.innerHTML = look[1] + (r.reason ? `<span>${r.reason}</span>` : "");
     $("seen").src = r.model_input;
     $("score").textContent = r.score.toFixed(4);
-    $("thr").textContent = r.threshold.toFixed(4);
-    $("margin").textContent = (r.margin >= 0 ? "+" : "") + r.margin.toFixed(4) + (r.is_oral ? "  (above → accept)" : "  (below → reject)");
+    $("thr").textContent = `oral above ${r.accept_threshold.toFixed(3)}, not oral at or below ${r.reject_threshold.toFixed(3)}, retake in between`;
+    const q = r.quality;
+    $("qual").textContent = r.quality_issues.length
+      ? r.quality_issues.map(i => i.replace("too_", "too ")).join(", ")
+      : `ok (brightness ${q.brightness.toFixed(2)}, noise ${q.noise.toFixed(3)}, sharpness ${q.sharpness.toFixed(1)})`;
     $("result").style.display = "block";
   } catch (e) {
     $("err").textContent = "Error: " + e.message;

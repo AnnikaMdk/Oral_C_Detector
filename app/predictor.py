@@ -1,31 +1,33 @@
 """
-Oral image classifier inference - one image in, oral / not oral out.
+Oral image classifier inference - one image in, a decision out.
 
-Replays the exact training path from run_pipeline.py so a score here matches
-the score the model gave during evaluation:
+Replays the exact training path so a score here matches the score the model
+gave during evaluation:
 
     shorter side 256 (bicubic) -> centre crop 224 -> JPEG q90 round trip
-    -> ImageNet normalise -> DINOv2-small pooler_output
-    -> StandardScaler -> MI-selected features -> One-Class SVM
-    -> accept if decision_function > threshold (set at 2% false acceptance)
+    -> ImageNet normalise -> DINOv2-small (CLS token, or CLS + mean patch token)
+    -> StandardScaler -> MI-selected features -> One-Class SVM score
+
+Decision rule (model/app_config.json, made by analysis/calibrate_app.py):
+    quality check fails            -> "retake"  (too dark / grainy / blurry)
+    score > accept_threshold       -> "oral"
+    score > reject_threshold       -> "retake"  (uncertain)
+    otherwise                      -> "not_oral"
 """
 
 import io
+import json
 import os
 
 import joblib
 import numpy as np
 from PIL import Image, ImageOps
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_BUNDLE = os.path.join(HERE, "..", "model", "oral_gatekeeper_v2.joblib")
+import quality
 
-# Decision bands from the held-out test scores (v2_work/test_predictions.csv).
-# Non-oral scores pile up in a narrow strip just under the threshold (95% are
-# below -6.48) while oral scores spread widely (95% are above -5.52), so the
-# raw margin is not comparable on the two sides. Between these is borderline.
-CLEAR_REJECT_BELOW = -6.48
-CLEAR_ACCEPT_ABOVE = -5.52
+HERE = os.path.dirname(os.path.abspath(__file__))
+MODEL_DIR = os.path.join(HERE, "..", "model")
+CONFIG_PATH = os.path.join(MODEL_DIR, "app_config.json")
 
 MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
@@ -42,22 +44,24 @@ def shorter_side_center_crop(im, short, size):
 
 
 class OralGatekeeper:
-    def __init__(self, bundle_path=DEFAULT_BUNDLE):
+    def __init__(self, config_path=CONFIG_PATH):
         import torch
         from transformers import AutoModel
 
-        b = joblib.load(bundle_path)
-        if b.get("backbone") != "dinov2_small":
-            raise ValueError(f"expected a dinov2_small bundle, got {b.get('backbone')!r}")
-        cfg = b["config"]
+        with open(config_path) as fh:
+            self.cfg = json.load(fh)
+        b = joblib.load(os.path.join(MODEL_DIR, self.cfg.get("bundle", "oral_gatekeeper_v2.joblib")))
+        pipe = b["config"]
         self.scaler = b["scaler"]
         self.top = b["feature_indices"]
         self.svm = b["model"]
-        self.threshold = float(b["threshold"])
-        self.target_far = float(b.get("target_far", 0.02))
-        self.short = cfg["RESIZE_SHORT"]
-        self.size = cfg["IMG_SIZE"]
-        self.quality = cfg["REENCODE_QUALITY"]
+        self.features = self.cfg.get("features", "cls")       # "cls" or "cls+patch"
+        self.accept_t = float(self.cfg["accept_threshold"])
+        self.reject_t = float(self.cfg["reject_threshold"])
+        self.limits = self.cfg["quality"]
+        self.short = pipe["RESIZE_SHORT"]
+        self.size = pipe["IMG_SIZE"]
+        self.jpeg_q = pipe["REENCODE_QUALITY"]
 
         self.torch = torch
         self.backbone = AutoModel.from_pretrained("facebook/dinov2-small").eval()
@@ -67,27 +71,44 @@ class OralGatekeeper:
         im = ImageOps.exif_transpose(im).convert("RGB")
         im = shorter_side_center_crop(im, self.short, self.size)
         buf = io.BytesIO()
-        im.save(buf, "JPEG", quality=self.quality)
+        im.save(buf, "JPEG", quality=self.jpeg_q)
         buf.seek(0)
         return Image.open(buf).convert("RGB")
 
     def embed(self, im224):
         arr = (np.asarray(im224, dtype=np.float32) / 255.0 - MEAN) / STD
         x = self.torch.from_numpy(arr.transpose(2, 0, 1)[None].copy())
-        with self.torch.no_grad():
-            return self.backbone(pixel_values=x).pooler_output.numpy()
+        with self.torch.inference_mode():
+            h = self.backbone(pixel_values=x).last_hidden_state
+        cls = h[:, 0].numpy()
+        if self.features == "cls+patch":
+            return np.hstack([cls, h[:, 1:].mean(1).numpy()])
+        return cls
 
     def predict(self, im):
         im224 = self.preprocess(im)
+        ok, issues, measured = quality.check(im224, self.limits)
         z = self.scaler.transform(self.embed(im224))[:, self.top]
         score = float(self.svm.decision_function(z)[0])
-        clear = score < CLEAR_REJECT_BELOW or score > CLEAR_ACCEPT_ABOVE
+
+        if not ok:
+            decision, reason = "retake", " ".join(quality.MESSAGES[i] for i in issues)
+        elif score > self.accept_t:
+            decision, reason = "oral", ""
+        elif score > self.reject_t:
+            decision, reason = "retake", ("The model is unsure about this photo. Retake it with the mouth "
+                                          "open, centred and filling most of the frame.")
+        else:
+            decision, reason = "not_oral", ""
+
         return {
-            "is_oral": score > self.threshold,
-            "confidence": "clear" if clear else "borderline",
+            "decision": decision,
+            "is_oral": decision == "oral",
+            "reason": reason,
+            "quality_issues": issues,
+            "quality": measured,
             "score": score,
-            "threshold": self.threshold,
-            "margin": score - self.threshold,
-            "target_far": self.target_far,
+            "accept_threshold": self.accept_t,
+            "reject_threshold": self.reject_t,
             "model_input": im224,
         }

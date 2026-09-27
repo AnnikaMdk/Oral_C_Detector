@@ -1,0 +1,28 @@
+{
+ "bundle": "oral_gatekeeper_v3.joblib",
+ "features": "cls+patch",
+ "accept_threshold": -160.61353479899182,
+ "reject_threshold": -204.00157664356882,
+ "accept_far_cv": 0.01,
+ "reject_far_cv": 0.02,
+ "quality": {
+  "min_brightness": 0.48494117736816406,
+  "max_noise": 0.03471405820580515,
+  "min_sharpness": 1.5157904720306397
+ },
+ "quality_percentile": 1.0,
+ "calibrated_on": "thresholds: CV non-oral scores; quality: clean training oral photos",
+ "test_clean": {
+  "oral accept": 0.9557788944723619,
+  "oral retake_quality": 0.02512562814070352,
+  "oral retake_uncertain": 0.004020100502512563,
+  "oral reject": 0.01507537688442211,
+  "oral accepted (old rule)": 0.9849246231155779,
+  "non-oral accept": 0.009523809523809525,
+  "non-oral retake_quality": 0.16373626373626374,
+  "non-oral retake_uncertain": 0.007692307692307693,
+  "non-oral reject": 0.819047619047619,
+  "non-oral accepted (old rule)": 0.019413919413919414
+ },
+ "model_note": "v3: DINOv2-small CLS + mean patch token (768), top 128 by MI, One-Class SVM nu 0.4 gamma 0.001, trained with 2 lighting-augmented copies per oral photo"
+}

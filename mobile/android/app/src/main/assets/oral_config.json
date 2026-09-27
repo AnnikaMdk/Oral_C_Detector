@@ -1,0 +1,28 @@
+{
+ "accept_threshold": -160.61353479899182,
+ "reject_threshold": -204.00157664356882,
+ "quality": {
+  "min_brightness": 0.48494117736816406,
+  "max_noise": 0.03471405820580515,
+  "min_sharpness": 1.5157904720306397
+ },
+ "resize_short": 256,
+ "size": 224,
+ "jpeg_quality": 90,
+ "model_precision": "fp32",
+ "parity": {
+  "fp32": {
+   "max_abs_diff": 0.003114412458216975,
+   "decision_agreement": 1.0,
+   "ms_per_image_pc": 67.36447052667604,
+   "mb": 90.102741
+  },
+  "int8": {
+   "max_abs_diff": 175.59274197322134,
+   "decision_agreement": 0.992751677852349,
+   "ms_per_image_pc": 40.741680452487614,
+   "mb": 24.666569
+  }
+ },
+ "model_note": "v3: DINOv2-small CLS + mean patch token (768), top 128 by MI, One-Class SVM nu 0.4 gamma 0.001, trained with 2 lighting-augmented copies per oral photo"
+}

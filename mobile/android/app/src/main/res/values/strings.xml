@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Oral C Detector</string>
+    <string name="subtitle">Upload a photo or take one with your camera.</string>
+    <string name="gallery">Upload from gallery</string>
+    <string name="camera">Take photo</string>
+    <string name="loading_model">Loading the model…</string>
+    <string name="ready">Choose a photo to check.</string>
+    <string name="classifying">Checking the photo…</string>
+    <string name="no_camera">No camera app found on this phone.</string>
+    <string name="your_image">Your image</string>
+    <string name="model_sees">What the model sees</string>
+    <string name="footer">Runs entirely on this phone; photos are never uploaded. DINOv2-small features and a One-Class SVM trained on oral photos only. Screening aid for image quality, not a diagnosis.</string>
+</resources>
