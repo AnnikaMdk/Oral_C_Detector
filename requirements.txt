@@ -8,6 +8,11 @@ joblib>=1.3
 numpy>=1.26
 pillow>=10.0
 
+# Low-light simulation (analysis/lowlight.py)
+scipy>=1.11          # separable Gaussian blur; already pulled in by scikit-learn
+opencv-python>=4.9   # optional: edge-preserving denoise. Without it a plain
+                     # blur is used instead and the output is slightly softer.
+
 # Training pipeline only
 torchvision>=0.17
 pandas>=2.0

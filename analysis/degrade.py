@@ -13,12 +13,24 @@ Groups:
   uneven    - side gradient, torch-style spotlight, hard shadow
   colour    - light colour casts: warm bulb, fluorescent, cool white LED,
               daylight (neutral control), night
+  realistic - dim-light captures simulated photometrically (see lowlight.py):
+              linear-light exposure, Poisson shot noise, auto-exposure gain,
+              hand-shake, ISP denoise. These replace what `low_light` and
+              `night_2700K_dim` were trying to be.
+
+The `exposure` and `colour` entries are kept exactly as they were, bit for
+bit, so every number already reported from them stays reproducible and the
+cached feature files for them stay valid. The `realistic` group is added
+alongside under new names rather than overwriting them, so the two can be
+reported side by side and the change is auditable.
 """
 
 import io
 
 import numpy as np
 from PIL import Image, ImageEnhance, ImageFilter
+
+import lowlight as LL
 
 SIZE = 224
 
@@ -151,4 +163,62 @@ DEGRADATIONS = {
                         _f(lambda im: _img(_noise(colour_cast(_arr(im), 2700, 0.5) * 0.45, im, 0.02)))),
 }
 
-GROUPS = ["capture", "exposure", "uneven", "colour"]
+
+# ---- realistic dim-light captures --------------------------------------------
+# Every one of these is a full capture simulation: the scene is re-lit from the
+# camera's own position, the lens misses focus, the sensor collects a finite
+# number of photons, auto-exposure puts the brightness back by applying gain,
+# and the ISP denoises and sharpens what it gets.
+#
+# Noise is the smallest part of it. A dataset photo was taken with a ring
+# flash, so the whole cavity is evenly lit; dimming that evenly and adding
+# noise just gives an evenly lit photo with noise on it. A mouth is a cavity,
+# so in a dim room the only light reaching the back of the throat is the
+# phone's own, and it falls away with distance -- hence `falloff`. Autofocus
+# hunts and fails at macro distance in the dark -- hence `defocus_px`. Auto-
+# exposure blows out the near teeth and clips the throat to black -- hence
+# `collapse`. Those three change the picture far more than the grain does.
+#
+# Severities are anchored on the "no torch, dim room" look. They are informed
+# guesses until calibrate_lowlight.py has been run against real photographs,
+# which also replaces each `ev` with the deficit the real scenes have.
+
+def _seed(im):
+    return np.random.default_rng(
+        int(np.asarray(im, dtype=np.uint8)[::16, ::16].sum()) % (2 ** 32))
+
+
+REALISTIC = {
+    "dim_room": ("realistic", "Evening room light, no torch: dark cavity, soft focus (ev -3.5)",
+                 dict(ev=-3.5, kelvin=3200, falloff=0.8, defocus_px=2.5, shake_px=2.0,
+                      collapse=True, max_gain=8.0)),
+    "night_dim": ("realistic", "One warm lamp at night, no torch (ev -5.5, 2800 K)",
+                  dict(ev=-5.5, kelvin=2800, falloff=1.1, defocus_px=4.0, shake_px=3.5,
+                       collapse=True, max_gain=6.0)),
+    "dim_handheld": ("realistic", "Dim light, slow shutter, shaky hand (ev -3, 6 px shake)",
+                     dict(ev=-3.0, kelvin=3400, falloff=0.8, defocus_px=2.0, shake_px=6.0,
+                          collapse=True)),
+    "torch_closeup": ("realistic", "Phone torch on, held close: bright centre, dark edges (ev -2)",
+                      dict(ev=-2.0, kelvin=5600, falloff=0.5, vignette=0.5, defocus_px=2.0,
+                           shake_px=1.5, collapse=True)),
+    "dim_underexposed": ("realistic", "Dim light the camera could not compensate (ev -4.5, gain capped)",
+                         dict(ev=-4.5, kelvin=2900, falloff=1.1, defocus_px=4.0, shake_px=3.0,
+                              collapse=True, max_gain=4.0)),
+}
+
+
+def _realistic(params):
+    # The final JPEG is inside capture(), so these end the same way as the
+    # others: one identical last compression step for every image.
+    return lambda im: LL.capture(im, rng=_seed(im), jpeg_q=60, **params)
+
+
+for _name, (_grp, _desc, _params) in REALISTIC.items():
+    DEGRADATIONS[_name] = (_grp, _desc, _realistic(_params))
+
+# The realistic counterparts of the four conditions model selection currently
+# scores robustness on. Pass these to extract_v3 / experiments_v3 to select a
+# model against photometrically correct dim light instead of the v1 recipe.
+REALISTIC_CV = ["dim_room", "night_dim", "dim_handheld", "dim_underexposed"]
+
+GROUPS = ["capture", "exposure", "uneven", "colour", "realistic"]

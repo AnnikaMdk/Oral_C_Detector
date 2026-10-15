@@ -31,11 +31,15 @@ import pandas as pd
 from PIL import Image, ImageFilter
 
 from common import MEAN, STD, WORK, backbone
-from degrade import DEGRADATIONS, colour_cast, _img, jpeg
+from degrade import DEGRADATIONS, REALISTIC_CV, colour_cast, _img, jpeg
+import lowlight as LL
 
 V3 = os.path.join(WORK, "experiments", "v3")
 AUG_COPIES = 2
 CV_DEGRADATIONS = ["low_light", "dark_0.25", "night_2700K_dim", "blur_r2"]
+# The photometrically correct counterparts; extracted under cvdeg_ names too,
+# so model selection can be scored against either set.
+CV_DEGRADATIONS_REALISTIC = REALISTIC_CV
 SIZE = 224
 
 
@@ -109,11 +113,67 @@ def augment_v2(im, seed):
     return jpeg(out, int(rng.integers(50, 91)))
 
 
+def augment_v3(im, seed):
+    """Lighting augmentation as a simulated capture rather than a pixel recipe.
+
+    Same simulator as the realistic degradations, but every parameter is drawn
+    from a continuous range wider than any fixed test condition, so the model
+    is not handed the exact recipe it will be tested on. In particular the
+    sensor constant itself is jittered: phones differ, and a model that locks
+    onto one noise level has learnt the simulator rather than low light.
+
+      ev          -7 to -0.5 stops, skewed dim (not every photo is badly lit)
+      colour      2400-7500 K, auto white balance removing 60-100% of it
+      gain        sometimes capped, leaving the frame dark as well as noisy
+      falloff     always some: a cavity lit from the camera, never evenly
+      defocus     half the copies, 1.5-5 px, because autofocus fails in the dark
+      collapse    70%: highlights clipped and blacks crushed by auto-exposure
+      shake       0-7 px, present in about half the copies
+      vignette    torch-style falloff in about 40%
+      sensor      Q_SAT jittered 0.5x-2x, read noise 1-4 e-
+      jpeg        quality 50-90
+    """
+    rng = np.random.default_rng(seed)
+    dim = rng.random() < 0.65
+    ev = float(rng.uniform(-7.0, -3.0)) if dim else float(rng.uniform(-3.0, -0.5))
+    cap = rng.random() < 0.3
+    return LL.capture(
+        im,
+        ev=ev,
+        kelvin=float(rng.uniform(2400, 7500)),
+        wb_correct=float(rng.uniform(0.6, 1.0)),
+        max_gain=float(rng.uniform(2.0, 8.0)) if cap else None,
+        shake_px=float(rng.uniform(1.0, 7.0)) if rng.random() < 0.5 else 0.0,
+        shake_angle=float(rng.uniform(0, np.pi)),
+        falloff=float(rng.uniform(0.3, 1.3)),
+        defocus_px=float(rng.uniform(1.5, 5.0)) if rng.random() < 0.5 else 0.0,
+        collapse=bool(rng.random() < 0.7),
+        vignette=float(rng.uniform(0.25, 0.6)) if rng.random() < 0.4 else 0.0,
+        vignette_centre=(float(rng.uniform(0.35, 0.65)), float(rng.uniform(0.35, 0.65))),
+        q_sat=float(LL.Q_SAT * rng.uniform(0.5, 2.0)),
+        read_e=float(rng.uniform(1.0, 4.0)),
+        sharpen=float(rng.uniform(0.3, 0.9)),
+        jpeg_q=int(rng.integers(50, 91)),
+        rng=rng,
+    )
+
+
+AUG_RECIPES = {"v2": (augment_v2, "aug"), "v3": (augment_v3, "aug3")}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--phase", choices=["manifest", "aug", "degraded", "cvdeg"], nargs="*")
+    ap.add_argument("--aug", choices=list(AUG_RECIPES), default="v2",
+                    help="augmentation recipe; v3 is the simulated capture, cached separately")
+    ap.add_argument("--cvdeg", choices=["v1", "realistic", "both"], default="v1",
+                    help="which degraded copies of the CV images to extract")
     args = ap.parse_args()
     phases = args.phase or ["manifest", "aug", "degraded", "cvdeg"]
+    aug_fn, aug_name = AUG_RECIPES[args.aug]
+    cv_conditions = {"v1": CV_DEGRADATIONS,
+                     "realistic": CV_DEGRADATIONS_REALISTIC,
+                     "both": CV_DEGRADATIONS + CV_DEGRADATIONS_REALISTIC}[args.cvdeg]
 
     os.makedirs(v3("aug"), exist_ok=True)
     m = pd.read_csv(os.path.join(WORK, "manifest.csv"))
@@ -128,25 +188,27 @@ def main():
               f"CLS vs features.npy max diff {np.abs(cls - ref).max():.2e}", flush=True)
         save_both("manifest", cls, patch)
 
-    if "aug" in phases and not done("aug"):
+    if "aug" in phases and not done(aug_name):
         t0 = time.time()
         tr = m[m["role"] == "train"]
+        tag = f"aug-{args.aug}"
+        os.makedirs(v3(aug_name), exist_ok=True)
         rows, ims = [], []
         for r in tr.itertuples():
             base = Image.open(r.encoded).convert("RGB")
             for k in range(AUG_COPIES):
-                seed = int(hashlib.md5(f"{r.path}|{k}|aug-v2".encode()).hexdigest()[:8], 16)
-                dest = v3("aug", hashlib.md5(f"{r.path}|{k}|aug-v2".encode()).hexdigest() + ".jpg")
-                im = augment_v2(base, seed)
+                key = hashlib.md5(f"{r.path}|{k}|{tag}".encode()).hexdigest()
+                dest = v3(aug_name, key + ".jpg")
+                im = aug_fn(base, int(key[:8], 16))
                 if not os.path.exists(dest):
                     im.save(dest, "JPEG", quality=95)
                 ims.append(im)
                 rows.append({"path": r.path, "encoded": dest, "group_id": r.group_id,
                              "source": r.source, "copy": k})
-        pd.DataFrame(rows).to_csv(v3("aug_manifest.csv"), index=False)
+        pd.DataFrame(rows).to_csv(v3(f"{aug_name}_manifest.csv"), index=False)
         cls, patch = embed_both(model, ims)
-        save_both("aug", cls, patch)
-        print(f"aug {cls.shape} in {time.time() - t0:.0f}s", flush=True)
+        save_both(aug_name, cls, patch)
+        print(f"{aug_name} {cls.shape} in {time.time() - t0:.0f}s", flush=True)
 
     if "degraded" in phases:
         test = m.loc[m["role"] == "test", "encoded"].tolist()
@@ -161,7 +223,7 @@ def main():
     if "cvdeg" in phases:
         cvimg = m.loc[m["role"].isin(["train", "cv"]), "encoded"].tolist()
         base = None
-        for name in CV_DEGRADATIONS:
+        for name in cv_conditions:
             if done(f"cvdeg_{name}"):
                 continue
             base = base or [Image.open(p).convert("RGB") for p in cvimg]

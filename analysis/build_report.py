@@ -45,6 +45,7 @@ from common import (GENERATED_DIR, REPORT_DIR, ROBUST, WORK, backbone, embed,
                     load_bundle, no_power_throttling, scorer)
 from degrade import DEGRADATIONS, GROUPS
 from predictor import shorter_side_center_crop
+import model_card
 
 K_NN = 10
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".jfif")
@@ -792,6 +793,7 @@ figcaption{font-size:11px;color:var(--muted)}.info{flex:1;min-width:300px}.info 
 .gcard{border:1px solid var(--line);border-radius:10px;padding:8px;font-size:12px}.gcard img{width:100%;border-radius:6px;display:block;margin-bottom:6px}
 .gcard.ok{border-color:#9fd3b1}.gcard.bad{border-color:#e7a19b;background:#fdf3f2}.fname{word-break:break-all}
 code{background:var(--soft);padding:1px 4px;border-radius:4px}
+pre.flow{background:var(--soft);border-radius:8px;padding:10px 12px;font-size:12.5px;overflow-x:auto;line-height:1.45}
 """
 
 
@@ -835,10 +837,10 @@ def main():
 <style>{CSS}</style></head><body><main>
 <h1>Oral image classifier: failures and robustness</h1>
 <p class="sub">DINOv2-small → One-Class SVM, threshold {thr:.4f}. Built {built}. Contains patient and face images: do not publish.</p>
-<nav><a href="#s1">Numbers</a><a href="#s2">False acceptances</a><a href="#s3">False rejections</a>
+<nav><a href="#s0">Model</a><a href="#s1">Numbers</a><a href="#s2">False acceptances</a><a href="#s3">False rejections</a>
 <a href="#s4">Failure vs success</a><a href="#s5">Degradations</a><a href="#s6">Generated images</a>
 <a href="#s7">App rule</a><a href="#s8">v3 experiments</a></nav>
-{s1}{s23}{s5}{s6}{s7}{s8}
+{model_card.html('s0', '0')}{s1}{s23}{s5}{s6}{s7}{s8}
 </main></body></html>"""
     out = os.path.join(REPORT_DIR, "report.html")
     with open(out, "w", encoding="utf-8") as fh:
