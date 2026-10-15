@@ -87,7 +87,7 @@ def findings(res, models):
          f"against {pct(v('v3', 'clean', 0))} ({n('v3', 'clean', 0)}) on clean images; oral wrongly rejected rises to "
          f"{pct(v('v3_gain', 'lol_auto', 1, 'reject'))} (auto-exposed) and {pct(v('v3_gain', 'lol_dim', 1, 'reject'))} (dim), because photos "
          "that were retakes now reach the model. Whether to adopt it depends on whether a brightened dim "
-         "photo is usable, which is exactly what the 384 notebook's human labels measure."),
+         "photo is usable, which is exactly what Sankirthan's 384 notebook's human labels measure."),
         ("Colour normalization: no benefit",
          f"Histogram matching and Reinhard lower oral acceptance on clean images ({pct(v('v3_hist', 'clean', 1))}, "
          f"{pct(v('v3_reinhard', 'clean', 1))} vs {pct(v('v3', 'clean', 1))}) and in low light; same conclusion as both earlier studies."),
@@ -203,14 +203,14 @@ Built {esc(meta['built'])}. {esc(meta['mode'])}. Numbers only, no photos, but bu
 <h2>1. What is combined</h2>
 <table><thead><tr><th>Piece</th><th>From</th><th>How it is used here</th></tr></thead><tbody>
 <tr><td>DINOv2 + One-Class SVM gatekeeper, quality check, three-way rule</td><td>v3 (ours)</td><td>System <b>v3</b>, unchanged</td></tr>
-<tr><td>ConvNeXt-Tiny + logistic regression</td><td>Sankirthan</td><td>System <b>convnext_lr</b> and the <b>both must agree</b> combination</td></tr>
+<tr><td>ConvNeXt-Tiny + logistic regression</td><td>Sankirthan (earlier notebook)</td><td>System <b>convnext_lr</b> and the <b>both must agree</b> combination</td></tr>
 <tr><td>LOL measured low light (dim and auto-exposed)</td><td>V4 low-light work</td><td>Conditions <b>lol_dim</b>, <b>lol_auto</b>, now on non-oral images too</td></tr>
-<tr><td>JPEG q60 confound; brightness gain; darkening before the app's JPEG step</td><td>Teammate normalization study</td><td>Condition <b>jpeg_q60_resave</b>; system <b>v3_gain</b>; every condition applied before one q90 step</td></tr>
+<tr><td>JPEG q60 confound; brightness gain; darkening before the app's JPEG step</td><td>Niharika (normalization study)</td><td>Condition <b>jpeg_q60_resave</b>; system <b>v3_gain</b>; every condition applied before one q90 step</td></tr>
 <tr><td>Histogram matching, Reinhard colour transfer</td><td>V4 normalization experiment</td><td>Systems <b>v3_hist</b>, <b>v3_reinhard</b></td></tr>
-<tr><td>"Too dark" limit is the bottleneck</td><td>V4 low-light report + teammate study</td><td>System <b>v3_dark_limit</b>: limit re-chosen on development data</td></tr>
-<tr><td>Human usability labels (blur, light, oral)</td><td>384 notebook</td><td>Section 9, when its labels are provided</td></tr>
+<tr><td>"Too dark" limit is the bottleneck</td><td>V4 low-light report + Niharika's study</td><td>System <b>v3_dark_limit</b>: limit re-chosen on development data</td></tr>
+<tr><td>Human usability labels (blur, light, oral)</td><td>Sankirthan (384 notebook)</td><td>Section 9, when its labels are provided</td></tr>
 </tbody></table>
-<p class="hint">Not included: the 384 notebook's three-backbone classifiers (ConvNeXt-Tiny, Swin-T, ViT-L/16 at 384 px). They need its
+<p class="hint">Not included: Sankirthan's 384 notebook's three-backbone classifiers (ConvNeXt-Tiny, Swin-T, ViT-L/16 at 384 px). They need its
 human labels and synthetic variants, which live on its Colab drive, and a GPU.</p>
 
 <h2>2. Integrity checks</h2>
@@ -254,7 +254,7 @@ accepts no more CV non-oral images than the shipped limit. Shipped: {models.limi
 <h2>8. Generated images</h2>
 {table(gen)}
 
-<h2>9. Human usability labels (384 notebook)</h2>
+<h2>9. Human usability labels (Sankirthan's 384 notebook)</h2>
 {usab_html}
 
 <h2>10. Limits</h2>

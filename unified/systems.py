@@ -14,7 +14,7 @@ images (out-of-fold for the supervised LR), the rule the shipped app uses.
   both            accept only if both accept; reject if either rejects
   v3_hist         v3 after histogram matching (thresholds re-set on normalized CV images)
   v3_reinhard     v3 after Reinhard colour transfer (same)
-  v3_gain         v3 after the brightness gain of the teammate normalization study (same)
+  v3_gain         v3 after the brightness gain of Niharika's normalization study (same)
   v3_dark_limit   v3 with the quality check's "too dark" limit re-chosen on development data
 """
 

@@ -14,7 +14,7 @@ Stages
                 from CV non-oral images; choose the "too dark" limit on
                 development data. Nothing is fitted or tuned on the test set.
   3. evaluate   decisions for each system x condition; group-bootstrap CIs.
-  4. usability  optional: compare with the 384 notebook's human labels.
+  4. usability  optional: compare with Sankirthan's 384 notebook's human labels.
   5. report     results/*.csv and unified_report.html in config.OUT.
 """
 
@@ -80,10 +80,12 @@ def main():
 
     from . import evaluate as E
     res, tiers, per_image = E.run(models, sets)
-    res.to_csv(C.out("results", "outcomes.csv"), index=False)
-    tiers.to_csv(C.out("results", "nonoral_by_type.csv"), index=False)
-    per_image.to_csv(C.out("results", "per_image_test.csv"), index=False)
-    models.dark_curve.to_csv(C.out("results", "dark_limit_curve.csv"), index=False)
+    for frame, name in [(res, "outcomes.csv"), (tiers, "nonoral_by_type.csv"),
+                        (per_image, "per_image_test.csv"), (models.dark_curve, "dark_limit_curve.csv")]:
+        try:
+            frame.to_csv(C.out("results", name), index=False)
+        except PermissionError:      # open in Excel: keep going, the report does not need it
+            print(f"  could not write results/{name} (is it open?); skipped", flush=True)
     with open(C.out("results", "thresholds.json"), "w") as fh:
         json.dump({"thresholds": models.thr, "dark_limit": models.dark_limit, "checks": models.notes,
                    "clean_path_max_pixel_diff": diff}, fh, indent=1)

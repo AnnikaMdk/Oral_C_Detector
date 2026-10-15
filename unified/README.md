@@ -21,7 +21,7 @@ Outputs go to `E:\IISC\V4\unified\` (outside the repo: built from patient data):
 | `convnext_lr` | ConvNeXt-Tiny + logistic regression (Sankirthan's recipe) |
 | `both` | accept only if both accept |
 | `v3_hist`, `v3_reinhard` | v3 after colour normalization |
-| `v3_gain` | v3 after the brightness gain from the normalization study |
+| `v3_gain` | v3 after the brightness gain from Niharika's normalization study |
 | `v3_dark_limit` | v3 with the "too dark" limit re-chosen on development data |
 
 | Conditions (all before the app's single JPEG q90 step) | |
@@ -37,7 +37,7 @@ false-acceptance score → reject at or below the 2% one → otherwise retake.
 Nothing is fitted or tuned on the test set.
 
 Optional: set `ORAL_USABILITY_LABELS` and `ORAL_USABILITY_INVENTORY` to the
-384 notebook's `labels.csv` and `inventory.csv` to compare the app's decisions
+384 notebook's (Sankirthan) `labels.csv` and `inventory.csv` to compare the app's decisions
 with its human usability labels (matched by exact pixel hash).
 
 ## Files

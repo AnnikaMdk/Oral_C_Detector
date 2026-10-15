@@ -26,7 +26,7 @@ RESIZE_SHORT, SIZE, APP_JPEG_Q = 256, 224, 90
 # JPEG q90 step, as it would happen on a phone (the photo is dark before it
 # is uploaded). The one exception is the JPEG control, which re-saves at q60
 # on top: that is the step analysis/degrade.py added to every degradation,
-# and the teammate normalization study showed it alone raises non-oral
+# and Niharika's normalization study showed it alone raises non-oral
 # acceptance (49 -> 68 of 2,275).
 CONDITIONS = {
     "clean": "As uploaded (the app's normal input)",
@@ -34,8 +34,8 @@ CONDITIONS = {
     "blur_r2": "Gaussian blur, radius 2",
     "motion_9px": "Horizontal motion blur, 9 px",
     "half_res": "Half resolution (112 px, upscaled back)",
-    "dark_0.5": "Uniformly darker, 50% (teammate study, experiment 3)",
-    "dark_0.25": "Uniformly darker, 25% (teammate study, experiment 3)",
+    "dark_0.5": "Uniformly darker, 50% (Niharika's study, experiment 3)",
+    "dark_0.25": "Uniformly darker, 25% (Niharika's study, experiment 3)",
     "lol_dim": "Low light measured from real camera pairs (LOL), uncorrected",
     "lol_auto": "LOL low light after phone-style auto-exposure",
 }
@@ -45,17 +45,17 @@ NORMS = {
     "none": "No normalization (shipped)",
     "hist": "Histogram matching to the training-oral template",
     "reinhard": "Reinhard colour transfer (Lab mean / s.d.) to the training-oral template",
-    "gain": "Brightness gain if the photo is too dark (teammate study, experiment 1)",
+    "gain": "Brightness gain if the photo is too dark (Niharika's study, experiment 1)",
 }
 NORM_CONDITIONS = ["clean", "dark_0.5", "lol_dim", "lol_auto"]
-GAIN_TARGET = 0.5          # teammate study: multiply by target / brightness when below the limit
+GAIN_TARGET = 0.5          # Niharika's study: multiply by target / brightness when below the limit
 
 # Decision rule for every system: accept above the 1% CV false-acceptance
 # score, reject at or below the 2% one, retake in between; the quality check
 # first. The same rates the shipped app was calibrated with.
 ACCEPT_FAR, REJECT_FAR = 0.01, 0.02
 
-# Optional: the 384 notebook's human usability labels (labels.csv + the
+# Optional: Sankirthan's 384 notebook's human usability labels (labels.csv + the
 # inventory.csv of the same run), matched to our images by exact pixel hash.
 USABILITY_LABELS = os.environ.get("ORAL_USABILITY_LABELS", "")
 USABILITY_INVENTORY = os.environ.get("ORAL_USABILITY_INVENTORY", "")

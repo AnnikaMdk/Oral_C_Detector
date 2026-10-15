@@ -1,6 +1,6 @@
 """
 Optional: compare the app's decisions with the human usability labels of the
-384 notebook (Oral_Quality_384_Complete).
+384 notebook (Sankirthan, Oral_Quality_384_Complete).
 
 That notebook labels each original photo for blur usability, light usability
 and oral relevance (1 acceptable, 0 unacceptable, -1 unknown). Its labels.csv

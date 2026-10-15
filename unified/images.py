@@ -120,7 +120,7 @@ def build_templates(images):
 def normalize(im, norm, t, min_brightness):
     """Model input -> normalized model input. Returns (image, image the quality
     check should see). Histogram / Reinhard are a pre-model step, so the check
-    still sees the photo as taken; the gain is the teammate study's design, where
+    still sees the photo as taken; the gain is Niharika's normalization-study design, where
     the corrected photo goes through the unchanged check."""
     if norm == "none":
         return im, im
