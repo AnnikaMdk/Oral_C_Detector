@@ -71,6 +71,18 @@ CONFIG = {
     # 30,000 images at 1024x1024. Only the photo folder is extracted - the
     # archive's 372k mask files are not needed.
     "FACE_DIR": os.path.join(ROOT, "CelebAMask-HQ", "CelebA-HQ-img"),
+    # Who is in each face photo. CelebA-HQ is a 30,000-image subset of CelebA,
+    # which has only 10,177 people in it, so the average person appears about
+    # three times and splitting the crops by filename puts the same face on
+    # both sides of the CV/test boundary. These two files identify the person
+    # so whole people can be held out instead.
+    #   CelebA-HQ-to-CelebA-mapping.txt  ships inside CelebAMask-HQ.zip, and is
+    #     read straight out of the zip if it was never extracted.
+    #   identity_CelebA.txt              CelebA's own annotation.
+    # Missing either one is not fatal: the crops fall back to per-image groups
+    # and both the log and the report say so instead of claiming otherwise.
+    "CELEBA_HQ_MAPPING": os.path.join(ROOT, "celebamask.zip"),
+    "CELEBA_IDENTITY": os.path.join(ROOT, "celeba_identity", "identity_CelebA.txt"),
 
     # Second negative source: PAD-UFES-20 skin lesion photos, taken on
     # smartphones, so closer to real app input than studio face crops. Split
@@ -120,6 +132,13 @@ CONFIG = {
     # Near-duplicate threshold on a 256-bit dHash. Copies across the Kaggle
     # and Mendeley sources sit at 0; SMART-OM is >= 75 from all of them.
     "DUP_HAMMING": 10,
+    # Also match a photo against the 8 flips and rotations of every other one.
+    # A dHash is not orientation-invariant, so a mirrored copy of a test image
+    # sits far beyond the threshold from its original and would be free to
+    # train. The public oral sets are assembled from overlapping scrapes and
+    # augmented uploads, which is exactly where mirrored copies come from.
+    # Costs 8x the hashing and 8 passes of the distance matrix.
+    "DUP_DIHEDRAL": True,
     # Share of zaidpy's distinct images held out as the test set, stratified
     # by folder. The rest - and every Kaggle/Mendeley image not duplicated in
     # the held-out share - may train, so the model sees everyday-style photos.
@@ -425,11 +444,40 @@ def smartom_patient(path):
     return f"IMG{m.group(1)}" if m else None
 
 
+# The 8 symmetries of a rectangle. Index 0 must stay the identity: it is the
+# canonical hash every other image is compared against.
+DIHEDRAL = [
+    ("as stored", lambda im: im),
+    ("mirror", lambda im: im.transpose(Image.FLIP_LEFT_RIGHT)),
+    ("flip", lambda im: im.transpose(Image.FLIP_TOP_BOTTOM)),
+    ("rot90", lambda im: im.transpose(Image.ROTATE_90)),
+    ("rot180", lambda im: im.transpose(Image.ROTATE_180)),
+    ("rot270", lambda im: im.transpose(Image.ROTATE_270)),
+    ("transpose", lambda im: im.transpose(Image.TRANSPOSE)),
+    ("transverse", lambda im: im.transpose(Image.TRANSVERSE)),
+]
+
+
+def _dhash_of(grey):
+    a = np.asarray(grey.resize((17, 16), Image.LANCZOS), dtype=np.int16)
+    return (a[:, 1:] > a[:, :-1]).ravel()
+
+
 def dhash_bits(path):
     with Image.open(path) as im:
-        a = np.asarray(im.convert("L").resize((17, 16), Image.LANCZOS),
-                       dtype=np.int16)
-    return (a[:, 1:] > a[:, :-1]).ravel()
+        return _dhash_of(im.convert("L"))
+
+
+def dihedral_hashes(path):
+    """dHash of all 8 orientations, (8, 255). Row 0 is the image as stored.
+
+    Comparing one image's 8 orientations against another's stored orientation
+    covers every pair: the group is closed, so if some rotation of A matches B
+    then A matches the inverse rotation of B.
+    """
+    with Image.open(path) as im:
+        grey = im.convert("L")
+        return np.stack([_dhash_of(fn(grey)) for _, fn in DIHEDRAL])
 
 
 def split_positives(df, seed):
@@ -510,23 +558,28 @@ def stage_dedup():
 
     if (prev is not None and "dup_hamming" in prev.columns
             and (prev["dup_hamming"] == CONFIG["DUP_HAMMING"]).all()
+            and "dup_dihedral" in prev.columns
+            and (prev["dup_dihedral"] == CONFIG["DUP_DIHEDRAL"]).all()
             and set(prev["path"]) == set(df["path"])):
         df["cluster"] = df["path"].map(prev.set_index("path")["cluster"]).astype(int)
         print(f"  reused clusters for {len(df)} images (same files, same threshold)")
     else:
         t0 = time.time()
+        dihedral = bool(CONFIG["DUP_DIHEDRAL"])
         bits, readable = [], []
         for p in df["path"]:
             try:
-                bits.append(dhash_bits(p))
+                bits.append(dihedral_hashes(p) if dihedral
+                            else dhash_bits(p)[None, :])
                 readable.append(True)
             except Exception:
                 readable.append(False)
         readable = np.array(readable)
         df = df[readable].reset_index(drop=True)
-        B = np.array(bits, dtype=np.float32)
-        print(f"  hashed {len(df)} images in {time.time() - t0:.0f}s "
-              f"({int((~readable).sum())} unreadable)")
+        V = np.array(bits, dtype=np.float32)          # (n, 8 or 1, 255)
+        B = np.ascontiguousarray(V[:, 0])             # as stored: the canonical
+        print(f"  hashed {len(df)} images x {V.shape[1]} orientations in "
+              f"{time.time() - t0:.0f}s ({int((~readable).sum())} unreadable)")
 
         parent = np.arange(len(df))
 
@@ -536,18 +589,38 @@ def stage_dedup():
                 x = parent[x]
             return x
 
+        t0 = time.time()
         ones = B.sum(1)
-        for start in range(0, len(df), 1024):
-            block = B[start:start + 1024]
-            dist = block.sum(1)[:, None] + ones[None, :] - 2 * (block @ B.T)
-            for i, j in zip(*np.where(dist <= CONFIG["DUP_HAMMING"])):
-                i += start
-                if j > i:
+        merges = Counter()
+        for ti in range(V.shape[1]):
+            name = DIHEDRAL[ti][0]
+            A = np.ascontiguousarray(V[:, ti])
+            for start in range(0, len(df), 1024):
+                block = A[start:start + 1024]
+                dist = block.sum(1)[:, None] + ones[None, :] - 2 * (block @ B.T)
+                for i, j in zip(*np.where(dist <= CONFIG["DUP_HAMMING"])):
+                    i += start
+                    # Only the identity pass is symmetric, so it can halve its
+                    # work; the others must look at every ordered pair.
+                    if i == j or (ti == 0 and j < i):
+                        continue
                     a, b = find(i), find(j)
                     if a != b:
                         parent[a] = b
+                        merges[name] += 1
 
         df["cluster"] = [int(find(i)) for i in range(len(df))]
+        print(f"  clustered in {time.time() - t0:.0f}s; merges that first joined "
+              f"two clusters, by orientation:")
+        for name, _ in DIHEDRAL[:V.shape[1]]:
+            print(f"    {name:11s} {merges.get(name, 0):5d}")
+        extra = sum(v for k, v in merges.items() if k != "as stored")
+        if dihedral:
+            print(f"  {extra} duplicate pairs were only found once flips and "
+                  f"rotations were considered.")
+            if extra:
+                print("  Those copies would otherwise have been free to train on a "
+                      "mirrored version of a test image.")
 
     # SMART-OM groups by patient; everything else by duplicate cluster.
     def group_of(row):
@@ -567,6 +640,7 @@ def stage_dedup():
 
     positives = pd.concat([train, test], ignore_index=True)
     df["dup_hamming"] = CONFIG["DUP_HAMMING"]
+    df["dup_dihedral"] = CONFIG["DUP_DIHEDRAL"]
     df.to_csv(work("positive_files.csv"), index=False)
     positives.to_csv(work("positives.csv"), index=False)
 
@@ -597,6 +671,66 @@ def stage_dedup():
 # ---------------------------------------------------------------------------
 # Stage: crops
 # ---------------------------------------------------------------------------
+
+def _read_hq_mapping(path):
+    """Lines of `idx orig_idx orig_file`, from a .txt or from inside a .zip."""
+    name = "CelebA-HQ-to-CelebA-mapping.txt"
+    if path.lower().endswith(".zip"):
+        import zipfile
+        with zipfile.ZipFile(path) as z:
+            member = next((m for m in z.namelist()
+                           if os.path.basename(m) == name), None)
+            if member is None:
+                return None
+            text = z.read(member).decode("utf-8", "replace")
+    else:
+        if not os.path.isfile(path):
+            return None
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+
+    out = {}
+    for line in text.splitlines()[1:]:          # first line is the header
+        parts = line.split()
+        if len(parts) >= 3:
+            out[parts[0]] = parts[-1]           # HQ index -> original filename
+    return out or None
+
+
+def celeba_identity_map():
+    """{CelebA-HQ image stem -> "celeb:<person id>"}, or {} if unavailable.
+
+    Grouping the face crops by person rather than by file is what lets the
+    split honestly claim that no person appears on both sides. The effect on
+    the headline numbers is small -- the face tiers are already rejected at
+    close to 100% -- but the claim is either true or it is not.
+    """
+    mapping = _read_hq_mapping(CONFIG["CELEBA_HQ_MAPPING"])
+    if not mapping:
+        print(f"  no CelebA-HQ mapping at {CONFIG['CELEBA_HQ_MAPPING']}")
+        return {}
+    ident_path = CONFIG["CELEBA_IDENTITY"]
+    if not os.path.isfile(ident_path):
+        print(f"  no CelebA identity file at {ident_path}")
+        return {}
+
+    identity = {}
+    with open(ident_path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            parts = line.split()
+            if len(parts) == 2:
+                identity[parts[0]] = parts[1]
+
+    out = {}
+    for hq_idx, orig_file in mapping.items():
+        who = identity.get(orig_file)
+        if who is not None:
+            out[hq_idx] = f"celeb:{who}"
+    if out:
+        print(f"  CelebA identities: {len(out)} photos -> "
+              f"{len(set(out.values()))} people")
+    return out
+
 
 def square_box(centre, half, w, h):
     cx, cy = centre
@@ -674,6 +808,11 @@ def stage_crops():
     probe_faces(faces)
 
     faces = faces[: CONFIG["TARGET_FACES"]]
+    identity = celeba_identity_map()
+    if not identity:
+        print("  WARNING: grouping face crops by FILE, not by person. Two photos")
+        print("  of the same celebrity can land on opposite sides of the split.")
+        print("  Say so in the report, or set CELEBA_HQ_MAPPING / CELEBA_IDENTITY.")
     out_dir = work("negatives")
     # Start clean: crops from an earlier geometry would otherwise linger.
     shutil.rmtree(out_dir, ignore_errors=True)
@@ -704,7 +843,12 @@ def stage_crops():
             skipped[f"ambiguous_{band}"] += 1
             continue
 
-        group_id = os.path.splitext(os.path.basename(path))[0]
+        # The file names the crop; the person groups it. Before identities
+        # were available these were the same string, so keeping the crop
+        # filename and the region choice keyed on the file leaves every
+        # existing crop byte-identical.
+        stem = os.path.splitext(os.path.basename(path))[0]
+        group_id = identity.get(stem, f"img:{stem}")
         centre = (pts[MOUTH_CORNER_L] + pts[MOUTH_CORNER_R]) / 2
         mouth_width = np.linalg.norm(pts[MOUTH_CORNER_L] - pts[MOUTH_CORNER_R])
         half = mouth_width * CONFIG["CROP_MARGIN"] / 2
@@ -717,7 +861,7 @@ def stage_crops():
         region_half = mouth_width * CONFIG["REGION_MARGIN"] / 2
         # crc32, not hash(): str hashing is randomised per process, so the
         # region choice used to change between runs.
-        picker = random.Random(zlib.crc32(group_id.encode("utf-8")))
+        picker = random.Random(zlib.crc32(stem.encode("utf-8")))
         for region in picker.sample(CONFIG["OTHER_REGIONS"],
                                     CONFIG["OTHER_REGIONS_PER_FACE"]):
             jobs.append((region, region_centre(pts, region), region_half))
@@ -738,13 +882,24 @@ def stage_crops():
                     x0 <= p[0] <= x1 and y0 <= p[1] <= y1 for p in mouth_pts):
                 skipped[f"{tier}_contains_mouth"] += 1
                 continue
-            dest = os.path.join(out_dir, f"{group_id}__{tier}.{CONFIG['CROP_FORMAT']}")
+            dest = os.path.join(out_dir, f"{stem}__{tier}.{CONFIG['CROP_FORMAT']}")
             Image.fromarray(rgb[y0:y1, x0:x1]).save(dest)
-            rows.append({"path": dest, "tier": tier,
-                         "group_id": group_id, "openness": openness})
+            rows.append({"path": dest, "tier": tier, "group_id": group_id,
+                         "face_file": stem, "openness": openness})
 
     df = pd.DataFrame(rows)
     df.to_csv(work("negatives.csv"), index=False)
+
+    if len(df):
+        people = df["group_id"].nunique()
+        files = df["face_file"].nunique()
+        if identity:
+            shared = files - people
+            print(f"\n  {files} face photos -> {people} people "
+                  f"({shared} photos share a person with another)")
+            print("  Crops are grouped by person, so no one appears on both sides.")
+        else:
+            print(f"\n  {files} face photos, grouped by FILE (identity unavailable)")
 
     print(f"\n  generated {len(df)} crops in {time.time() - t0:.0f}s")
     if len(df):
@@ -1392,10 +1547,12 @@ STAGE_KEYS = {
               "CLOSED_MAX", "UNCLEAR_MAX"],
     "dedup": ["SMARTOM_DIR", "MUHAMMADATEF_DIR", "MENDELEY_DIR", "ZAIDPY_DIR",
               "SMARTOM_FILTER_CANDIDATES", "SMARTOM_DEDUP_BY_NAME",
-              "DUP_HAMMING", "ZAIDPY_TEST_FRACTION", "SMARTOM_TEST_FRACTION", "SEED"],
+              "DUP_HAMMING", "DUP_DIHEDRAL", "ZAIDPY_TEST_FRACTION",
+              "SMARTOM_TEST_FRACTION", "SEED"],
     "crops": ["FACE_DIR", "CLOSED_MAX", "UNCLEAR_MAX", "CROP_MARGIN", "MIN_CROP_PX",
               "TARGET_FACES", "REGION_MARGIN", "OTHER_REGIONS",
-              "OTHER_REGIONS_PER_FACE", "CROP_FORMAT", "SEED"],
+              "OTHER_REGIONS_PER_FACE", "CROP_FORMAT", "SEED",
+              "CELEBA_HQ_MAPPING", "CELEBA_IDENTITY"],
     "skin": ["SKIN_DIR", "SKIN_EXCLUDE_REGIONS"],
     "manifest": ["SEED", "SKIN_TEST_FRACTION"],
     "encode": ["IMG_SIZE", "REENCODE_QUALITY", "RESIZE_SHORT"],
@@ -1414,7 +1571,9 @@ STAGE_KEYS = {
 #             features ranked on the other folds' negatives
 #   eval 2    threshold set on CV negatives at the target false-acceptance rate
 #   manifest 2  PAD-UFES skin lesions added as negatives, split by patient
-STAGE_CODE_VERSION = {"dedup": 2, "crops": 2, "manifest": 2, "encode": 2,
+#   dedup 3   near-duplicates matched across the 8 flips and rotations
+#   crops 3   face crops grouped by celebrity identity, not by file name
+STAGE_CODE_VERSION = {"dedup": 3, "crops": 3, "manifest": 2, "encode": 2,
                       "cv": 3, "eval": 2}
 
 
