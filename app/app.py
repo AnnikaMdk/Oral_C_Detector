@@ -11,6 +11,12 @@ Upload any image; the trained model says whether it is an oral image.
 import base64
 import io
 import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, ".."))
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
 
 from flask import Flask, jsonify, render_template, request
 from PIL import Image, UnidentifiedImageError

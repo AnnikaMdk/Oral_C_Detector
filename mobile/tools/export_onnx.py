@@ -22,6 +22,13 @@ import os
 import sys
 import time
 
+os.environ.setdefault("TRANSFORMERS_NO_TF", "1")
+os.environ.setdefault("TF_ENABLE_ONEDNN_OPTS", "0")
+if "KERAS_HOME" not in os.environ:
+    os.environ["KERAS_HOME"] = "E:\\IISC\\Progress\\v2_work\\.keras"
+if "MPLCONFIGDIR" not in os.environ:
+    os.environ["MPLCONFIGDIR"] = "E:\\IISC\\Progress\\v2_work\\.matplotlib"
+
 import numpy as np
 import pandas as pd
 import torch
@@ -40,7 +47,7 @@ class OralScore(torch.nn.Module):
     def __init__(self, backbone, bundle):
         super().__init__()
         self.backbone = backbone
-        sc, top, svm = bundle["scaler"], bundle["feature_indices"], bundle["model"]
+        sc, top = bundle["scaler"], bundle["feature_indices"]
         top = np.asarray(top)
         f32 = lambda a: torch.tensor(np.asarray(a, dtype=np.float32))
         self.register_buffer("mean", f32([0.485, 0.456, 0.406]).view(1, 3, 1, 1) * 255)
@@ -48,19 +55,22 @@ class OralScore(torch.nn.Module):
         self.register_buffer("idx", torch.tensor(top, dtype=torch.long))
         self.register_buffer("mu", f32(sc.mean_[top]))
         self.register_buffer("sd", f32(sc.scale_[top]))
-        self.register_buffer("sv", f32(svm.support_vectors_))
-        self.register_buffer("sv_sq", f32((svm.support_vectors_ ** 2).sum(1)))
-        self.register_buffer("alpha", f32(svm.dual_coef_.ravel()))
-        self.gamma = float(svm._gamma)
-        self.bias = float(svm.intercept_[0])
+
+        if "head" in bundle and bundle["head"] is not None:
+            self.head_module = bundle["head"].to_torch()
+        elif "model" in bundle and bundle["model"] is not None:
+            sys.path.insert(0, REPO)
+            from gatekeeper.heads.svm import SVMHead
+            self.head_module = SVMHead(model=bundle["model"]).to_torch()
+        else:
+            raise ValueError("No head found in bundle")
 
     def forward(self, pixels):
         x = (pixels.permute(0, 3, 1, 2) - self.mean) / self.std
         h = self.backbone(pixel_values=x).last_hidden_state
         f = torch.cat([h[:, 0], h[:, 1:].mean(1)], dim=1)
         z = (f[:, self.idx] - self.mu) / self.sd
-        d2 = (z ** 2).sum(1, keepdim=True) - 2 * z @ self.sv.T + self.sv_sq[None]
-        return (torch.exp(-self.gamma * d2.clamp_min(0)) @ self.alpha + self.bias)
+        return self.head_module(z)
 
 
 def main():
@@ -90,7 +100,7 @@ def main():
         with torch.inference_mode():
             s_t = float(model(torch.from_numpy(px(p))))
         z = g.scaler.transform(g.embed(Image.open(p).convert("RGB")))[:, g.top]
-        s_k = float(g.svm.decision_function(z)[0])
+        s_k = g.scorer(z)
         print(f"  torch {s_t:+.4f}  sklearn {s_k:+.4f}")
         assert abs(s_t - s_k) < 1e-2 * max(1, abs(s_k)), "wrapper does not match sklearn"
 
@@ -103,14 +113,14 @@ def main():
 
     int8 = os.path.join(ASSETS, "oral_model_int8.onnx")
     from onnxruntime.quantization import QuantType, quantize_dynamic
-    quantize_dynamic(fp32, int8, weight_type=QuantType.QInt8)
+    quantize_dynamic(fp32, int8, weight_type=QuantType.QInt8, op_types_to_quantize=["MatMul"])
     print(f"quantized {int8} ({os.path.getsize(int8) / 1e6:.1f} MB)")
 
     # 3. Parity on the whole test set: scores and decisions vs the Python app.
     ref = []
     for p in test["encoded"]:
         z = g.scaler.transform(g.embed(Image.open(p).convert("RGB")))[:, g.top]
-        ref.append(float(g.svm.decision_function(z)[0]))
+        ref.append(g.scorer(z))
     ref = np.array(ref)
     band = lambda s: np.where(s > cfg["accept_threshold"], 2, np.where(s > cfg["reject_threshold"], 1, 0))
     results = {}

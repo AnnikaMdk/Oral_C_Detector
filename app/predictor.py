@@ -18,6 +18,18 @@ Decision rule (model/app_config.json, made by analysis/calibrate_app.py):
 import io
 import json
 import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, ".."))
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+
+os.environ.setdefault("TRANSFORMERS_NO_TF", "1")
+os.environ.setdefault("TF_ENABLE_ONEDNN_OPTS", "0")
+_WORK = os.environ.get("ORAL_WORK", os.path.join(REPO, "..", "Progress", "v2_work"))
+os.environ.setdefault("KERAS_HOME", os.path.join(_WORK, ".keras"))
+os.environ.setdefault("MPLCONFIGDIR", os.path.join(_WORK, ".matplotlib"))
 
 import joblib
 import numpy as np
@@ -54,7 +66,14 @@ class OralGatekeeper:
         pipe = b["config"]
         self.scaler = b["scaler"]
         self.top = b["feature_indices"]
-        self.svm = b["model"]
+        self.head = b.get("head", None)
+        self.svm = b.get("model", None)
+        if self.head is not None:
+            self.scorer = lambda z: float(self.head.score(z)[0])
+        elif self.svm is not None:
+            self.scorer = lambda z: float(self.svm.decision_function(z)[0])
+        else:
+            raise ValueError("Bundle does not contain a recognizable head or model.")
         self.features = self.cfg.get("features", "cls")       # "cls" or "cls+patch"
         self.accept_t = float(self.cfg["accept_threshold"])
         self.reject_t = float(self.cfg["reject_threshold"])
@@ -89,7 +108,7 @@ class OralGatekeeper:
         im224 = self.preprocess(im)
         ok, issues, measured = quality.check(im224, self.limits)
         z = self.scaler.transform(self.embed(im224))[:, self.top]
-        score = float(self.svm.decision_function(z)[0])
+        score = self.scorer(z)
 
         if not ok:
             decision, reason = "retake", " ".join(quality.MESSAGES[i] for i in issues)

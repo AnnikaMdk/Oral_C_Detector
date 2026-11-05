@@ -1,0 +1,29 @@
+{
+ "bundle": "oral_gatekeeper_mahalanobis.joblib",
+ "features": "cls+patch",
+ "accept_threshold": -86.56260512321714,
+ "reject_threshold": -95.88597282822889,
+ "accept_far_cv": 0.01,
+ "reject_far_cv": 0.02,
+ "quality": {
+  "min_brightness": 0.484941177368164,
+  "max_noise": 0.034714058205805094,
+  "min_sharpness": 1.5157904720306397
+ },
+ "dark_limit_searched": false,
+ "quality_percentile": 1.0,
+ "calibrated_on": "thresholds: CV non-oral scores; quality: clean training oral photos",
+ "test_clean": {
+  "oral accept": 0.892462311557789,
+  "oral retake_quality": 0.02512562814070352,
+  "oral retake_uncertain": 0.036180904522613064,
+  "oral reject": 0.04623115577889447,
+  "oral accepted (old rule)": 0.9487437185929648,
+  "non-oral accept": 0.007692307692307693,
+  "non-oral retake_quality": 0.16373626373626374,
+  "non-oral retake_uncertain": 0.0062271062271062275,
+  "non-oral reject": 0.8223443223443223,
+  "non-oral accepted (old rule)": 0.015384615384615385
+ },
+ "model_note": "Gatekeeper mahalanobis head on DINOv2-small CLS + mean patch (768)"
+}
