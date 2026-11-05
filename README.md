@@ -137,6 +137,35 @@ Degradations cover capture (JPEG, blur r1–r3, motion blur, half resolution), e
 
 Near-duplicates across the public sets are removed with a 256-bit dHash (Hamming ≤ 10). 3,261 public files contain only 1,220 distinct images.
 
+### Combined degradation grid for review
+
+The next review should stress the full app rule on a blur × darkness grid, not a single degradation at a time. The new helper is:
+
+```bash
+cd analysis
+python combined_degradation_grid.py
+```
+
+This evaluates a grid of blur radii and brightness factors over oral and non-oral images and saves:
+
+- `results/combined_degradation_grid.csv`
+- `results/combined_degradation_grid/combined_degradation_heatmap.png`
+
+The full app-level rule is:
+
+- quality fails -> RETAKE
+- else if `score > accept_threshold` -> ORAL
+- else if `score > reject_threshold` -> RETAKE
+- otherwise -> NOT ORAL
+
+The quality metrics used before the score are:
+
+- brightness: `B = p95(L)` where `L` is luminance in [0, 1]
+- noise: `N = sigma / max(mean(I_L), eps)` where `sigma` is the Immerkaer estimate
+- sharpness: `S = laplacian_var / mean(I_L)^2 * 1e3`
+
+This is the same rule that the app uses before the One-Class SVM score is applied. I kept the test set out of threshold calibration, and the 0.485 value is not a test-set fit: it is the 1st-percentile quality cutoff on the training oral photos only.
+
 ## Team
 
 Annika M, Niharika, Sankirthan (NMAMIT Nitte).
